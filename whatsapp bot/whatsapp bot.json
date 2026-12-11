@@ -1,0 +1,462 @@
+{
+  "name": "whatsapp bot",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "### 🕸️ Webhook & Extraction\n\n**① Webhook Endpoint:**\nAccepts incoming POST requests from Twilio at `/webhook/whatsapp`.\n\n**② Message Extraction:**\nSafely parses incoming form data to extract `Body`, `From`, and `MessageSid`.",
+        "height": 220,
+        "width": 560,
+        "color": 6
+      },
+      "id": "55910394-1e75-4370-a6c1-288b8566ce87",
+      "name": "Note | Webhook & Extraction",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1632,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 🧠 Qdrant Vector Memory\n\n**① Jina Embed (User Message):**\nConverts user message to a 1024-dim vector via Jina Embeddings v3.\n\n**② Qdrant Semantic Search:**\nRetrieves top-5 semantically relevant memories filtered by the user's phone number.\n\n**③ Build Memory Context:**\nFormats retrieved memories into a system prompt block. Detects duplicate Twilio retries.",
+        "height": 260,
+        "width": 660,
+        "color": 5
+      },
+      "id": "f268556a-8ee6-49f9-8235-ef40bea86047",
+      "name": "Note | Qdrant Vector Memory",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2192,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 🤖 AI Processing\n\n**① Groq Llama 3.3:**\nQueries Groq with the memory-enriched system prompt and current user message.\n\n**② Extract & Filter:**\nExtracts the text reply and routes through a duplicate checker.",
+        "height": 220,
+        "width": 540,
+        "color": 4
+      },
+      "id": "90ffd2b0-8a97-4cc5-ab4a-049d09214bcc",
+      "name": "Note | AI Processing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3136,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 📝 Qdrant Storage & Delivery\n\n**① Embed Assistant Response:**\nEmbeds Groq's reply using Jina Embeddings v3.\n\n**② Prepare Upsert Payload:**\nBuilds a Qdrant points array with both user message and assistant response, tagged with phone_number, role, and timestamp.\n\n**③ Upsert to Qdrant:**\nStores both vectors in a single PUT call to the `whatsapp_memories` collection.\n\n**④ Typing Delay & Twilio Reply:**\nSimulates human typing, then sends the response back to WhatsApp.",
+        "height": 260,
+        "width": 1340,
+        "color": 2
+      },
+      "id": "96936db9-8650-4b7d-854c-2b307d82a4df",
+      "name": "Note | Qdrant Storage & Outbound Delivery",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3680,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp",
+        "options": {}
+      },
+      "id": "48e5205a-96c2-4226-98a8-4eb55238b9de",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        1664,
+        400
+      ],
+      "webhookId": "bbd8afd4-beba-4f72-a102-da2e4bb75b74"
+    },
+    {
+      "parameters": {
+        "jsCode": "const payload = $input.first().json.body || $input.first().json;\nreturn [{\n  json: {\n    Body: (payload.Body || payload.body || '').toString().trim(),\n    From: (payload.From || payload.from || '').toString().trim(),\n    MessageSid: (payload.MessageSid || payload.messageSid || '').toString().trim()\n  }\n}];"
+      },
+      "id": "9d9ccd95-6075-431b-b78f-84c82dbd4d90",
+      "name": "Extract WhatsApp Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1952,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.jina.ai/v1/embeddings",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParametersJson": "={\n  \"model\": \"jina-embeddings-v3\",\n  \"input\": [\"{{$('Extract WhatsApp Message').first().json.Body}}\"],\n  \"task\": \"retrieval.query\",\n  \"dimensions\": 1024\n}",
+        "headerParametersJson": "\n  {\n    \"Authorization\": \"Bearer jina_d2b06aafa97e473a9cd51e8246e733a0yX4i2Mq1Cfih-VlYIWIB1EWjeGyq\",\n    \"Content-Type\": \"application/json\"\n}",
+        "queryParametersJson": "="
+      },
+      "id": "60471f7a-915f-444a-b404-74877d6ce8ba",
+      "name": "Embed User Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        2224,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "=https://405dbdf8-718b-4e5b-a4a3-dd7ec41863b7.us-west-2-0.aws.cloud.qdrant.io/collections/whatsapp_memories/points/query",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParametersJson": "={{ JSON.stringify({ query: $('Embed User Message').first().json.data[0].embedding, limit: 5, with_payload: true, filter: { must: [{ key: \"phone_number\", match: { value: $('Extract WhatsApp Message').first().json.From } }] } }) }}",
+        "headerParametersJson": "{\n  \"Authorization\": \"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY2Nlc3MiOiJtIiwic3ViamVjdCI6ImFwaS1rZXk6NjQ4N2ZiZGYtODg2MS00NDE1LTliMGItMWIxNDNmYjliZDcxIn0.bTOlHMGOwjCO2GgJtFItYJb0L2KzL986f4Ge3gUdaTk\",\n  \"Content-Type\": \"application/json\"\n}"
+      },
+      "id": "3b4d71ad-9a03-4157-9188-82e7f9a6e55c",
+      "name": "Search Qdrant Memories",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        2512,
+        400
+      ],
+      "executeOptions": {
+        "alwaysOutputData": true
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const searchResults = $input.first().json.result?.points ?? [];\n\nconst currentMessage = $('Extract WhatsApp Message').first().json;\nconst userMessage = currentMessage.Body;\nconst phoneNumber = currentMessage.From;\nconst messageSid = currentMessage.MessageSid;\n\n// Filter by relevance score threshold\nconst relevantMemories = searchResults.filter(function(r) {\n  return (r.score || 0) >= 0.5;\n});\n\n// Sort ascending by timestamp so oldest context comes first\nconst sorted = relevantMemories.sort(function(a, b) {\n  const tA = (a.payload && a.payload.timestamp) ? a.payload.timestamp : '';\n  const tB = (b.payload && b.payload.timestamp) ? b.payload.timestamp : '';\n  return tA.localeCompare(tB);\n});\n\n// Duplicate detection: Twilio sometimes fires the same webhook twice within 30s\nlet isDuplicate = false;\n\nfor (let i = 0; i < searchResults.length; i++) {\n  const r = searchResults[i];\n\n  if (\n    r.payload &&\n    r.payload.role === 'user' &&\n    r.payload.content === userMessage\n  ) {\n    const memTime = new Date(r.payload.timestamp || 0).getTime();\n\n    if ((Date.now() - memTime) < 30000) {\n      isDuplicate = true;\n      break;\n    }\n  }\n}\n\n// Build memory block for the system prompt\nlet memoryContext = '';\n\nif (sorted.length > 0) {\n  const memoryLines = sorted\n    .map(function(r) {\n      const role = r.payload.role === 'user' ? 'User' : 'Antigravity';\n      return role + ': ' + r.payload.content;\n    })\n    .join('\\n');\n\n  memoryContext =\n    '\\n\\n--- Relevant Past Conversation ---\\n' +\n    memoryLines +\n    '\\n--- End of Memory ---';\n}\n\nconst systemContent =\n  'You are Antigravity, a helpful and intelligent AI assistant communicating via WhatsApp. Use the conversation history below to maintain context and remember previous information provided by the user.' +\n  memoryContext;\n\nconst messages = [\n  {\n    role: 'system',\n    content: systemContent\n  },\n  {\n    role: 'user',\n    content: userMessage\n  }\n];\n\nreturn [\n  {\n    json: {\n      Body: userMessage,\n      From: phoneNumber,\n      MessageSid: messageSid,\n      messages: messages,\n      isDuplicate: isDuplicate,\n      memoryCount: sorted.length\n    }\n  }\n];"
+      },
+      "id": "09e53bd3-99fc-4fce-b7a4-d99aa6feb6f2",
+      "name": "Build Memory Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2784,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "headerAuth",
+        "requestMethod": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParametersJson": "={{ JSON.stringify({\n  model: \"llama-3.3-70b-versatile\",\n  messages: $json[\"messages\"],\n  temperature: 0.7\n}) }}"
+      },
+      "id": "8bb72e3d-db46-470f-a26d-ce2c6dbe47e9",
+      "name": "Groq API HTTP Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        3072,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "z8QrAQD1Li2VkgDb",
+          "name": "Header Auth account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const groqResponse = $input.first().json;\nconst content = groqResponse?.choices?.[0]?.message?.content;\nconst failed = !content;\nconst replyText = failed\n  ? 'Sorry, I could not process that right now. Please try again later.'\n  : content.trim();\n\nreturn [{\n  json: {\n    choices: [\n      {\n        message: {\n          content: replyText\n        }\n      }\n    ],\n    apiStatus: failed ? 'fallback' : 'success'\n  }\n}];"
+      },
+      "id": "179a756b-c3e0-400d-8e7d-b59702ef8724",
+      "name": "Extract AI Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3344,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "is-duplicate-check",
+              "leftValue": "={{ $('Build Memory Context').first().json.isDuplicate }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "97e34da1-6558-41e7-ac1f-ef0005afd334",
+      "name": "Is Duplicate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3632,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.jina.ai/v1/embeddings",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParametersJson": "={{ JSON.stringify({ model: \"jina-embeddings-v3\", input: $('Extract AI Reply').first().json.choices[0].message.content, task: \"retrieval.passage\", dimensions: 1024 }) }}",
+        "headerParametersJson": " {\n    \"Authorization\": \"Bearer jina_d2b06aafa97e473a9cd51e8246e733a0yX4i2Mq1Cfih-VlYIWIB1EWjeGyq\",\n    \"Content-Type\": \"application/json\"\n}"
+      },
+      "id": "33e628a4-edeb-4b5d-aa67-833da5da8e26",
+      "name": "Embed Assistant Response",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        3904,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const userMessage = $('Extract WhatsApp Message').first().json.Body;\nconst assistantMessage = $('Extract AI Reply').first().json.choices[0].message.content;\nconst phoneNumber = $('Extract WhatsApp Message').first().json.From;\nconst userEmbedding = $('Embed User Message').first().json.data[0].embedding;\nconst assistantEmbedding = $('Embed Assistant Response').first().json.data[0].embedding;\nconst now = new Date().toISOString();\nconst baseId = Date.now();\n\nreturn [{\n  json: {\n    points: [\n      {\n        id: baseId,\n        vector: userEmbedding,\n        payload: {\n          phone_number: phoneNumber,\n          role: 'user',\n          content: userMessage,\n          timestamp: now\n        }\n      },\n      {\n        id: baseId + 1,\n        vector: assistantEmbedding,\n        payload: {\n          phone_number: phoneNumber,\n          role: 'assistant',\n          content: assistantMessage,\n          timestamp: now\n        }\n      }\n    ]\n  }\n}];"
+      },
+      "id": "be8cb2a3-e6e6-4f80-bbf8-e02dc199496d",
+      "name": "Prepare Upsert Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4192,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "requestMethod": "PUT",
+        "url": "=https://405dbdf8-718b-4e5b-a4a3-dd7ec41863b7.us-west-2-0.aws.cloud.qdrant.io/collections/whatsapp_memories/points",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParametersJson": "={{ JSON.stringify($json) }}",
+        "headerParametersJson": "{\n  \"Authorization\": \"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY2Nlc3MiOiJtIiwic3ViamVjdCI6ImFwaS1rZXk6NjQ4N2ZiZGYtODg2MS00NDE1LTliMGItMWIxNDNmYjliZDcxIn0.bTOlHMGOwjCO2GgJtFItYJb0L2KzL986f4Ge3gUdaTk\",\n  \"Content-Type\": \"application/json\"\n}"
+      },
+      "id": "de8a87ea-b7e6-4313-89d4-94319d8a866a",
+      "name": "Upsert to Qdrant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        4464,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 2,
+        "unit": "seconds"
+      },
+      "id": "20f4063d-2761-4fb1-af9e-06fdd5e1a892",
+      "name": "Typing Delay",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [
+        4752,
+        400
+      ],
+      "webhookId": "5a4fb21d-ea6c-49e1-b360-ec9fb7d7a903"
+    },
+    {
+      "parameters": {
+        "from": "+14155238886",
+        "to": "={{ $('Webhook').item.json.body.WaId }}",
+        "toWhatsapp": true,
+        "message": "={{ $('Extract AI Reply').item.json.choices[0].message.content }}",
+        "options": {}
+      },
+      "id": "a550f88e-c40c-4e20-8330-3a2e4ca51f32",
+      "name": "Twilio Send Message",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [
+        5024,
+        400
+      ],
+      "credentials": {
+        "twilioApi": {
+          "id": "6eN60OEC5jw3eb57",
+          "name": "Twilio account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract WhatsApp Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract WhatsApp Message": {
+      "main": [
+        [
+          {
+            "node": "Embed User Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embed User Message": {
+      "main": [
+        [
+          {
+            "node": "Search Qdrant Memories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Qdrant Memories": {
+      "main": [
+        [
+          {
+            "node": "Build Memory Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Memory Context": {
+      "main": [
+        [
+          {
+            "node": "Groq API HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq API HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Extract AI Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract AI Reply": {
+      "main": [
+        [
+          {
+            "node": "Is Duplicate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Duplicate?": {
+      "main": [
+        [
+          {
+            "node": "Typing Delay",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Embed Assistant Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embed Assistant Response": {
+      "main": [
+        [
+          {
+            "node": "Prepare Upsert Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Upsert Payload": {
+      "main": [
+        [
+          {
+            "node": "Upsert to Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert to Qdrant": {
+      "main": [
+        [
+          {
+            "node": "Typing Delay",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Typing Delay": {
+      "main": [
+        [
+          {
+            "node": "Twilio Send Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "eac810b8-c685-4733-8604-ec58f77712a0",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "21a437b4208f0ee3bb8e5ffc273ce55781b634be6416ebbd81f88d3706da50b4"
+  },
+  "id": "Dz3akTHutQNaeyvK",
+  "tags": []
+}
